@@ -1,0 +1,53 @@
+# The API and its commands. MySQL is external: its address, user, password and every
+# other setting come from .env. `environment` only fixes what depends on the container.
+
+x-application: &application
+  build: .
+  image: movies-reservation:local
+  env_file: .env
+  environment:
+    APP_HOST: 0.0.0.0
+    APP_LOG_DIRECTORY: logs
+    APP_PHOTO_DIRECTORY: data/photos
+    # Inside a container `localhost` is the container. For the MySQL of this computer:
+    # DB_HOST=host.docker.internal docker compose up
+    DB_HOST: ${DB_HOST:-localhost}
+  # Docker Desktop defines this name on its own; Linux needs the line.
+  extra_hosts: ["host.docker.internal:host-gateway"]
+  init: true
+  read_only: true
+  tmpfs: [/tmp]
+  volumes:
+    - logs:/app/logs
+    - photos:/app/data/photos
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  api:
+    <<: *application
+    # Only this computer can connect; put a proxy with HTTPS in front to publish it.
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:${APP_PORT:-8000}"
+    restart: unless-stopped
+
+  # Never starts with `up`, because it changes the database:
+  # docker compose run --rm migrate
+  migrate:
+    <<: *application
+    command: alembic upgrade head
+    profiles: [tools]
+    healthcheck:
+      disable: true
+
+  # docker compose run --rm seed
+  seed:
+    <<: *application
+    command: python -m src.cli seed --demo
+    profiles: [tools]
+    healthcheck:
+      disable: true
+
+volumes:
+  logs:
+  photos:
